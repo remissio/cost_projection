@@ -1,0 +1,142 @@
+use chrono::Datelike;
+use gpui_kit::component::{
+    ActiveTheme, StyledExt,
+    group_box::{GroupBox, GroupBoxVariants},
+    h_flex,
+    table::{Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow},
+};
+use gpui_kit::{prelude::*, *};
+
+use super::app::CostApp;
+use crate::model::Entry;
+use crate::projection::{fmt_eur, month_schedule};
+use crate::theme;
+
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+impl CostApp {
+    pub(super) fn render_upcoming(
+        &mut self,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let t = cx.theme();
+        let entries = self.entries();
+        let (remaining, booked) = month_schedule(&entries, self.today);
+        let remaining_costs: f64 = remaining
+            .iter()
+            .filter(|(_, e)| !e.kind.is_income())
+            .map(|(_, e)| e.change)
+            .sum();
+        let remaining_income: f64 = remaining
+            .iter()
+            .filter(|(_, e)| e.kind.is_income())
+            .map(|(_, e)| e.change)
+            .sum();
+        let muted = t.muted_foreground;
+
+        let row = |ix: ElementId, date: chrono::NaiveDate, e: &Entry, done: bool| {
+            let color = if e.kind.is_income() {
+                theme::kind_color(e.kind)
+            } else {
+                t.foreground
+            };
+            TableRow::new()
+                .id(ix)
+                .when(done, |r| r.text_color(muted).line_through())
+                .child(TableCell::new().child(date.format("%a, %d.%m.").to_string()))
+                .child(TableCell::new().child(e.title.clone()))
+                .child(
+                    TableCell::new().child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().size_3().rounded_full().bg(theme::kind_color(e.kind)))
+                            .child(e.kind.label()),
+                    ),
+                )
+                .child(
+                    TableCell::new().text_right().child(
+                        div()
+                            .when(!done, |d| d.text_color(color))
+                            .child(fmt_eur(e.change)),
+                    ),
+                )
+        };
+
+        let title = format!(
+            "{} {}",
+            MONTHS[self.today.month0() as usize],
+            self.today.year()
+        );
+
+        let body = TableBody::new()
+            .children(
+                remaining
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (d, e))| row(("remaining", i).into(), *d, e, false)),
+            )
+            .children(
+                booked
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (d, e))| row(("booked", i).into(), *d, e, true)),
+            );
+
+        GroupBox::new()
+            .fill()
+            .title(title)
+            .child(if remaining.is_empty() && booked.is_empty() {
+                div()
+                    .text_color(muted)
+                    .child("Nothing is due this month.")
+                    .into_any_element()
+            } else {
+                Table::new()
+                    .child(
+                        TableHeader::new().child(
+                            TableRow::new()
+                                .child(TableHead::new().child("Due"))
+                                .child(TableHead::new().child("Title"))
+                                .child(TableHead::new().child("Category"))
+                                .child(TableHead::new().text_right().child("Amount")),
+                        ),
+                    )
+                    .child(body)
+                    .child(
+                        TableFooter::new().child(
+                            TableRow::new()
+                                .child(TableCell::new().col_span(3).font_semibold().child(format!(
+                                    "Still due: {} open item(s){}",
+                                    remaining.len(),
+                                    if remaining_income > 0.0 {
+                                        format!(", incoming {}", fmt_eur(remaining_income))
+                                    } else {
+                                        String::new()
+                                    }
+                                )))
+                                .child(
+                                    TableCell::new()
+                                        .text_right()
+                                        .font_semibold()
+                                        .child(fmt_eur(remaining_costs)),
+                                ),
+                        ),
+                    )
+                    .into_any_element()
+            })
+    }
+}

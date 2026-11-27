@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cost Projection
+Comment=Project recurring costs and upcoming expenses
+Exec=@BIN@
+Icon=office-chart-line
+Terminal=false
+Categories=Office;Finance;
+Keywords=budget;costs;expenses;finance;
+StartupWMClass=cost_projection
+StartupNotify=true
