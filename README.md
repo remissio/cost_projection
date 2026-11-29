@@ -6,6 +6,22 @@ Built in Rust with [gpui-kit](https://crates.io/crates/gpui-kit).
 
 **Supported platforms:** Linux and Windows.
 
+## Screenshots
+
+**Overview**: totals per category and the share of income they take up.
+
+![Overview](docs/screenshots/overview.png)
+
+**Upcoming Transactions**: what is still due this month, and what has already been booked.
+
+![Upcoming Transactions](docs/screenshots/upcoming.png)
+
+**Entries**: edit, add, remove and reorder entries.
+
+![Entries](docs/screenshots/entries.png)
+
+*Screenshots show the sample data from [`src/fixtures/sample.json`](src/fixtures/sample.json).*
+
 ## Features
 
 - **Overview**: daily, monthly and yearly totals for each category, each category's share of income, and what is left over once all costs are paid.
