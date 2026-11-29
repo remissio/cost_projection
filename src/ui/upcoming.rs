@@ -77,23 +77,24 @@ impl CostApp {
         };
 
         let title = format!(
-            "{} {}",
+            "{} {} {}",
+            self.today.day(),
             MONTHS[self.today.month0() as usize],
             self.today.year()
         );
 
         let body = TableBody::new()
             .children(
-                remaining
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (d, e))| row(("remaining", i).into(), *d, e, false)),
-            )
-            .children(
                 booked
                     .iter()
                     .enumerate()
                     .map(|(i, (d, e))| row(("booked", i).into(), *d, e, true)),
+            )
+            .children(
+                remaining
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (d, e))| row(("remaining", i).into(), *d, e, false)),
             );
 
         GroupBox::new()
