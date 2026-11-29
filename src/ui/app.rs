@@ -473,15 +473,8 @@ impl CostApp {
 
     /// Open the config file in the user's default JSON editor.
     fn open_config(&mut self, cx: &mut Context<Self>) {
-        let path = storage::config_path();
-        match std::process::Command::new("xdg-open").arg(&path).spawn() {
-            Ok(mut child) => {
-                // Reap the process so it doesn't linger as a zombie.
-                std::thread::spawn(move || child.wait());
-                self.status = None;
-            }
-            Err(e) => self.status = Some(format!("Could not run xdg-open: {e}").into()),
-        }
+        cx.open_with_system(&storage::config_path());
+        self.status = None;
         cx.notify();
     }
 

@@ -4,6 +4,8 @@ A small native desktop app for keeping track of recurring income and costs. It s
 
 Built in Rust with [gpui-kit](https://crates.io/crates/gpui-kit).
 
+**Supported platforms:** Linux and Windows.
+
 ## Features
 
 - **Overview**: daily, monthly and yearly totals for each category, each category's share of income, and what is left over once all costs are paid.
@@ -18,6 +20,8 @@ Built in Rust with [gpui-kit](https://crates.io/crates/gpui-kit).
 
 You need a recent Rust toolchain (edition 2024, Rust 1.85 or newer).
 
+### Linux
+
 ```sh
 git clone https://github.com/remissio/cost_projection.git
 cd cost_projection
@@ -30,7 +34,28 @@ The script runs `cargo install` and adds a *Cost Projection* entry to your appli
 packaging/install.sh --uninstall
 ```
 
-To run the app without installing it:
+### Windows
+
+Prerequisites:
+
+1. [Rust](https://rustup.rs) with the default MSVC toolchain (`x86_64-pc-windows-msvc`).
+2. [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) with the *Desktop development with C++* workload, including a Windows 10 or 11 SDK. The SDK provides `fxc.exe`, the shader compiler used by release builds. If it is installed somewhere the build can't find, set `GPUI_FXC_PATH` to the full path of `fxc.exe`.
+
+Then, in PowerShell:
+
+```powershell
+git clone https://github.com/remissio/cost_projection.git
+cd cost_projection
+powershell -ExecutionPolicy Bypass -File packaging\install.ps1
+```
+
+The script runs `cargo install` and adds a *Cost Projection* shortcut to the Start Menu. To remove both:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\install.ps1 -Uninstall
+```
+
+### Running without installing
 
 ```sh
 cargo run --release
@@ -38,7 +63,14 @@ cargo run --release
 
 ## Configuration
 
-Your data is stored in `$XDG_CONFIG_HOME/cost_projection/config.json`, which is usually `~/.config/cost_projection/config.json`. The file is created on first start. You can open it from inside the app or edit it by hand:
+Your data is stored in:
+
+| Platform | Location                                                                                       |
+|----------|------------------------------------------------------------------------------------------------|
+| Linux    | `$XDG_CONFIG_HOME/cost_projection/config.json`, usually `~/.config/cost_projection/config.json` |
+| Windows  | `%APPDATA%\cost_projection\config.json`                                                        |
+
+The file is created on first start. You can open it from inside the app or edit it by hand:
 
 ```json
 {
