@@ -27,7 +27,7 @@ Built in Rust with [gpui-kit](https://crates.io/crates/gpui-kit).
 - **Overview**: daily, monthly and yearly totals for each category, each category's share of income, and what is left over once all costs are paid.
 - **Upcoming Transactions**: the entries due this month, split into still-to-come and already booked.
 - **Entries**: an editable table where you can add, remove and drag-to-reorder entries. Invalid input is flagged and never saved.
-- **Categories**: `Income`, `Cost - Essentials`, `Cost - Growth` and `Cost - Stability`.
+- **Your own categories**: give each entry any category name and mark it as credit (money in) or debit (money out). The overview creates a row, a breakdown table and a colour for every category it finds.
 - **Any interval**: an entry can repeat every *n* months, e.g. `12` for a yearly domain renewal. All amounts are normalized to a monthly value.
 - **Plain JSON storage**: edits are saved automatically. Changes made to the file outside the app are picked up while it runs.
 - **German number format**: amounts are shown as `1.050,00 €`. Input accepts `12.5`, `12,5` and `1.050,00`.
@@ -96,7 +96,8 @@ The file is created on first start. You can open it from inside the app or edit 
       "change": -920.0,
       "interval": 1,
       "start_date": "01.03.2023",
-      "kind": "cost_essentials"
+      "category": "Cost",
+      "type": "debit"
     }
   ]
 }
@@ -105,10 +106,11 @@ The file is created on first start. You can open it from inside the app or edit 
 | Field        | Meaning                                                                       |
 |--------------|-------------------------------------------------------------------------------|
 | `title`      | Display name                                                                  |
-| `change`     | Amount: positive for income, negative for costs                               |
+| `change`     | Amount. The sign follows `type`: positive for credit, negative for debit       |
 | `interval`   | Repeats every *n* months                                                      |
 | `start_date` | First booking date (`DD.MM.YYYY`). The day of the month is the due day.       |
-| `kind`       | `income`, `cost_essentials`, `cost_growth` or `cost_stability`                |
+| `category`   | Any name. Entries with the same name are grouped together                     |
+| `type`       | `credit` (money in) or `debit` (money out)                                    |
 
 If the file can't be parsed, the app locks its UI until the file is fixed, so a broken file is never overwritten. A larger example is in [`src/fixtures/sample.json`](src/fixtures/sample.json).
 

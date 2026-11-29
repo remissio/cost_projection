@@ -13,41 +13,36 @@ pub struct Entry {
     pub interval: u32,
     #[serde(with = "date_format")]
     pub start_date: NaiveDate,
-    pub kind: Kind,
+    /// Free-form category name; the set of categories is discovered from the entries.
+    pub category: String,
+    #[serde(rename = "type")]
+    pub flow: Flow,
 }
 
+/// Whether an entry adds money (credit) or removes it (debit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Income,
-    CostEssentials,
-    CostGrowth,
-    CostStability,
+pub enum Flow {
+    Credit,
+    Debit,
 }
 
-impl Kind {
-    pub const ALL: [Kind; 4] = [
-        Kind::Income,
-        Kind::CostEssentials,
-        Kind::CostGrowth,
-        Kind::CostStability,
-    ];
+impl Flow {
+    pub const ALL: [Flow; 2] = [Flow::Credit, Flow::Debit];
 
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Income => "Income",
-            Kind::CostEssentials => "Cost - Essentials",
-            Kind::CostGrowth => "Cost - Growth",
-            Kind::CostStability => "Cost - Stability",
+            Flow::Credit => "Credit",
+            Flow::Debit => "Debit",
         }
     }
 
-    pub fn is_income(self) -> bool {
-        self == Kind::Income
+    pub fn is_credit(self) -> bool {
+        self == Flow::Credit
     }
 
     pub fn index(self) -> usize {
-        Self::ALL.iter().position(|k| *k == self).unwrap()
+        Self::ALL.iter().position(|f| *f == self).unwrap()
     }
 }
 
@@ -57,12 +52,16 @@ impl Entry {
         self.change.abs() / self.interval.max(1) as f64
     }
 
-    /// Make the sign of `change` consistent with the kind: income positive, costs negative.
+    /// Make the sign of `change` consistent with the flow: credit positive, debit negative.
     pub fn normalize_sign(&mut self) {
         let abs = self.change.abs();
-        self.change = if self.kind.is_income() { abs } else { -abs };
+        self.change = if self.flow.is_credit() { abs } else { -abs };
         if self.interval == 0 {
             self.interval = 1;
+        }
+        let trimmed = self.category.trim();
+        if trimmed.len() != self.category.len() {
+            self.category = trimmed.to_string();
         }
     }
 }
@@ -100,14 +99,16 @@ mod tests {
     fn sample_round_trip() {
         let cfg: Config = serde_json::from_str(SAMPLE).unwrap();
         assert_eq!(cfg.costs.len(), 14);
-        assert_eq!(cfg.costs[0].kind, Kind::Income);
+        assert_eq!(cfg.costs[0].flow, Flow::Credit);
+        assert_eq!(cfg.costs[0].category, "Income");
         assert_eq!(
             cfg.costs[0].start_date,
             NaiveDate::from_ymd_opt(2023, 3, 15).unwrap()
         );
         let json = serde_json::to_string_pretty(&cfg).unwrap();
         assert!(json.contains("\"start_date\": \"15.03.2023\""));
-        assert!(json.contains("\"kind\": \"cost_essentials\""));
+        assert!(json.contains("\"type\": \"debit\""));
+        assert!(json.contains("\"category\": \"Cost\""));
         let back: Config = serde_json::from_str(&json).unwrap();
         assert_eq!(cfg, back);
     }
@@ -119,11 +120,13 @@ mod tests {
             change: 5.0,
             interval: 0,
             start_date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
-            kind: Kind::CostGrowth,
+            category: " Investment ".into(),
+            flow: Flow::Debit,
         };
         e.normalize_sign();
         assert_eq!(e.change, -5.0);
         assert_eq!(e.interval, 1);
+        assert_eq!(e.category, "Investment");
     }
 
     #[test]
@@ -133,7 +136,8 @@ mod tests {
             change: -24.0,
             interval: 12,
             start_date: NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
-            kind: Kind::CostEssentials,
+            category: "Cost".into(),
+            flow: Flow::Debit,
         };
         assert_eq!(e.monthly(), 2.0);
     }

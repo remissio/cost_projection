@@ -9,7 +9,7 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::*, *};
 
 use super::app::CostApp;
-use crate::model::{Entry, Kind};
+use crate::model::Entry;
 use crate::projection::{DAYS_PER_MONTH, Summary, fmt_eur};
 use crate::theme;
 
@@ -80,75 +80,58 @@ fn amount_cells(
 }
 
 impl CostApp {
+    /// Pie slices: every category that costs money on balance, plus what is left over.
     fn slices(&self) -> Vec<Slice> {
         let s = &self.summary;
-        [
-            (
-                Kind::CostEssentials.label(),
-                s.essentials,
-                theme::kind_color(Kind::CostEssentials),
-            ),
-            (
-                Kind::CostGrowth.label(),
-                s.growth,
-                theme::kind_color(Kind::CostGrowth),
-            ),
-            (
-                Kind::CostStability.label(),
-                s.stability,
-                theme::kind_color(Kind::CostStability),
-            ),
-            (LEFTOVER_LABEL, s.fun().max(0.0), theme::fun_color()),
-        ]
-        .into_iter()
-        .map(|(name, value, color)| Slice {
-            name: name.into(),
-            value,
-            color,
-        })
-        .collect()
+        s.categories
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.monthly < 0.0)
+            .map(|(i, c)| Slice {
+                name: c.name.clone().into(),
+                value: -c.monthly,
+                color: theme::category_color(i),
+            })
+            .chain(std::iter::once(Slice {
+                name: LEFTOVER_LABEL.into(),
+                value: s.leftover().max(0.0),
+                color: theme::fun_color(),
+            }))
+            .collect()
     }
 
     /// One table per category: the entries it is made of, with the category total in the footer.
-    fn category_table(&self, kind: Kind, total: f64, muted: Hsla) -> impl IntoElement {
-        let s = self.summary;
+    fn category_table(&self, index: usize, muted: Hsla) -> impl IntoElement {
+        let s = &self.summary;
+        let category = &s.categories[index];
         let mut entries: Vec<&Entry> = self
             .rows
             .iter()
             .map(|r| &r.entry)
-            .filter(|e| e.kind == kind)
+            .filter(|e| e.category == category.name)
             .collect();
         entries.sort_by(|a, b| {
             b.monthly()
                 .total_cmp(&a.monthly())
                 .then_with(|| a.title.cmp(&b.title))
         });
+        // Signs only matter when credit and debit entries share a category.
+        let mixed = entries.iter().any(|e| e.flow != entries[0].flow);
+        let shown = |monthly: f64| if mixed { monthly } else { monthly.abs() };
 
-        let body = if entries.is_empty() {
-            TableBody::new().child(
-                TableRow::new().child(
-                    TableCell::new().col_span(6).child(
-                        div()
-                            .text_color(muted)
-                            .child("No entries in this category."),
-                    ),
-                ),
-            )
-        } else {
-            TableBody::new().children(entries.iter().enumerate().map(|(i, e)| {
-                let row = TableRow::new()
-                    .id((kind.label(), i))
-                    .child(
-                        TableCell::new()
-                            .flex_basis(relative(NAME_WEIGHT))
-                            .child(e.title.clone()),
-                    )
-                    .child(
-                        TableCell::new().child(div().text_color(muted).child(every(e.interval))),
-                    );
-                amount_cells(row, &s, e.monthly(), None, false, false)
-            }))
-        };
+        let body = TableBody::new().children(entries.iter().enumerate().map(|(i, e)| {
+            let row = TableRow::new()
+                .id((SharedString::from(format!("category-{index}")), i))
+                .child(
+                    TableCell::new()
+                        .flex_basis(relative(NAME_WEIGHT))
+                        .child(e.title.clone()),
+                )
+                .child(TableCell::new().child(div().text_color(muted).child(every(e.interval))));
+            let monthly = e.change.signum() * e.monthly();
+            let color = mixed.then(|| theme::amount_color(monthly)).flatten();
+            amount_cells(row, s, shown(monthly), color, false, mixed)
+        }));
 
         let footer_row = TableRow::new()
             .child(
@@ -158,6 +141,9 @@ impl CostApp {
                     .child("Total"),
             )
             .child(TableCell::new());
+        let total_color = mixed
+            .then(|| theme::amount_color(category.monthly))
+            .flatten();
 
         v_flex()
             .gap_2()
@@ -165,11 +151,18 @@ impl CostApp {
                 h_flex()
                     .gap_2()
                     .font_semibold()
-                    .child(swatch(theme::kind_color(kind)))
-                    .child(kind.label()),
+                    .child(swatch(theme::category_color(index)))
+                    .child(category.name.clone()),
             )
             .child(Table::new().child(header("Entry", true)).child(body).child(
-                TableFooter::new().child(amount_cells(footer_row, &s, total, None, true, false)),
+                TableFooter::new().child(amount_cells(
+                    footer_row,
+                    s,
+                    shown(category.monthly),
+                    total_color,
+                    true,
+                    mixed,
+                )),
             ))
     }
 
@@ -180,55 +173,31 @@ impl CostApp {
     ) -> impl IntoElement {
         let t = cx.theme();
         let muted = t.muted_foreground;
-        let s = self.summary;
-        let fun = s.fun();
+        let s = &self.summary;
+        let leftover = s.leftover();
 
-        let summary_row =
-            |id: &'static str, name: &str, color: Hsla, monthly: f64, value_color: Option<Hsla>| {
-                let row = TableRow::new().id(id).child(
-                    TableCell::new().flex_basis(relative(NAME_WEIGHT)).child(
-                        h_flex()
-                            .gap_2()
-                            .child(swatch(color))
-                            .child(name.to_string()),
-                    ),
-                );
-                amount_cells(row, &s, monthly, value_color, false, false)
-            };
+        let summary_rows = s.categories.iter().enumerate().map(|(i, c)| {
+            let row = TableRow::new().id(("summary", i)).child(
+                TableCell::new().flex_basis(relative(NAME_WEIGHT)).child(
+                    h_flex()
+                        .gap_2()
+                        .child(swatch(theme::category_color(i)))
+                        .child(c.name.clone()),
+                ),
+            );
+            amount_cells(
+                row,
+                s,
+                c.monthly,
+                theme::amount_color(c.monthly),
+                false,
+                false,
+            )
+        });
 
         let summary = Table::new()
             .child(header("Category", false))
-            .child(
-                TableBody::new()
-                    .child(summary_row(
-                        "income",
-                        Kind::Income.label(),
-                        theme::kind_color(Kind::Income),
-                        s.income,
-                        theme::amount_color(s.income),
-                    ))
-                    .child(summary_row(
-                        "essentials",
-                        Kind::CostEssentials.label(),
-                        theme::kind_color(Kind::CostEssentials),
-                        -s.essentials,
-                        theme::amount_color(-s.essentials),
-                    ))
-                    .child(summary_row(
-                        "growth",
-                        Kind::CostGrowth.label(),
-                        theme::kind_color(Kind::CostGrowth),
-                        -s.growth,
-                        theme::amount_color(-s.growth),
-                    ))
-                    .child(summary_row(
-                        "stability",
-                        Kind::CostStability.label(),
-                        theme::kind_color(Kind::CostStability),
-                        -s.stability,
-                        theme::amount_color(-s.stability),
-                    )),
-            )
+            .child(TableBody::new().children(summary_rows))
             .child(
                 TableFooter::new().child(amount_cells(
                     TableRow::new().child(
@@ -242,9 +211,9 @@ impl CostApp {
                                     .child(LEFTOVER_LABEL),
                             ),
                     ),
-                    &s,
-                    fun,
-                    theme::amount_color(fun),
+                    s,
+                    leftover,
+                    theme::amount_color(leftover),
                     true,
                     true,
                 )),
@@ -254,8 +223,7 @@ impl CostApp {
         // Once costs exceed income the slices no longer add up to the income, so the
         // chart is replaced by a notice instead of showing a misleading split.
         let slices = self.slices();
-        let total: f64 = slices.iter().map(|s| s.value).sum();
-        let chart = if fun < -0.005 {
+        let chart = if leftover < -0.005 {
             v_flex()
                 .size_full()
                 .items_center()
@@ -264,17 +232,17 @@ impl CostApp {
                 .child(
                     div()
                         .font_semibold()
-                        .text_color(theme::amount_color(fun).unwrap_or(muted))
+                        .text_color(theme::amount_color(leftover).unwrap_or(muted))
                         .child("Costs exceed income"),
                 )
                 .child(
                     div()
                         .text_sm()
                         .text_color(muted)
-                        .child(format!("by {} per month", fmt_eur(-fun))),
+                        .child(format!("by {} per month", fmt_eur(-leftover))),
                 )
                 .into_any_element()
-        } else if total > 0.0 {
+        } else if s.credit > 0.0 {
             PieChart::new(slices)
                 .id("pie-split")
                 .value(|d: &Slice| d.value as f32)
@@ -295,6 +263,18 @@ impl CostApp {
                 .into_any_element()
         };
 
+        let breakdown = if s.categories.is_empty() {
+            div()
+                .text_color(muted)
+                .child("No entries yet.")
+                .into_any_element()
+        } else {
+            v_flex()
+                .gap_6()
+                .children((0..s.categories.len()).map(|i| self.category_table(i, muted)))
+                .into_any_element()
+        };
+
         v_flex()
             .gap_6()
             .child(
@@ -306,15 +286,6 @@ impl CostApp {
                         .child(div().w(relative(0.25)).h(px(260.)).child(chart)),
                 ),
             )
-            .child(
-                GroupBox::new().fill().title("Breakdown").child(
-                    v_flex()
-                        .gap_6()
-                        .child(self.category_table(Kind::Income, s.income, muted))
-                        .child(self.category_table(Kind::CostEssentials, s.essentials, muted))
-                        .child(self.category_table(Kind::CostGrowth, s.growth, muted))
-                        .child(self.category_table(Kind::CostStability, s.stability, muted)),
-                ),
-            )
+            .child(GroupBox::new().fill().title("Breakdown").child(breakdown))
     }
 }

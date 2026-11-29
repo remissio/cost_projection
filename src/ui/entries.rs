@@ -18,7 +18,8 @@ use crate::theme;
 
 // Columns share the width by weight; handle and delete columns stay narrow and fixed.
 const W_TITLE: f32 = 3.0;
-const W_KIND: f32 = 2.0;
+const W_CATEGORY: f32 = 2.0;
+const W_FLOW: f32 = 1.2;
 const W_AMOUNT: f32 = 1.5;
 const W_INTERVAL: f32 = 1.2;
 const W_DATE: f32 = 1.6;
@@ -112,7 +113,8 @@ impl CostApp {
             .font_medium()
             .child(fixed(COL_HANDLE))
             .child(cell(W_TITLE).child("Title"))
-            .child(cell(W_KIND).child("Category"))
+            .child(cell(W_CATEGORY).child("Category"))
+            .child(cell(W_FLOW).child("Type"))
             .child(cell(W_AMOUNT).child("Amount"))
             .child(cell(W_INTERVAL).child("Every (months)"))
             .child(cell(W_DATE).child("Start date"))
@@ -158,7 +160,11 @@ impl CostApp {
                     bad(Field::Title),
                     Input::new(&r.title).small().into_any_element(),
                 )))
-                .child(cell(W_KIND).child(div().w_full().child(Select::new(&r.kind).small())))
+                .child(cell(W_CATEGORY).child(invalid_wrap(
+                    bad(Field::Category),
+                    Input::new(&r.category).small().into_any_element(),
+                )))
+                .child(cell(W_FLOW).child(div().w_full().child(Select::new(&r.flow).small())))
                 .child(
                     cell(W_AMOUNT).child(invalid_wrap(
                         bad(Field::Amount),

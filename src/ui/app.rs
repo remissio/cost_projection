@@ -15,15 +15,16 @@ use gpui_kit::component::{
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::model::{Config, DATE_FMT, Entry, Kind};
+use crate::model::{Config, DATE_FMT, Entry, Flow};
 use crate::projection::{Summary, fmt_number};
 use crate::storage;
 
-pub type KindSelect = SelectState<SearchableVec<SharedString>>;
+pub type FlowSelect = SelectState<SearchableVec<SharedString>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Field {
     Title,
+    Category,
     Amount,
     Interval,
     Date,
@@ -37,7 +38,8 @@ pub struct EntryRow {
     pub amount: Entity<InputState>,
     pub interval: Entity<InputState>,
     pub date: Entity<DatePickerState>,
-    pub kind: Entity<KindSelect>,
+    pub category: Entity<InputState>,
+    pub flow: Entity<FlowSelect>,
     pub invalid: Vec<Field>,
     _subs: Vec<Subscription>,
 }
@@ -93,11 +95,11 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// How often to check the config file for external changes.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
-fn kind_items() -> SearchableVec<SharedString> {
+fn flow_items() -> SearchableVec<SharedString> {
     SearchableVec::new(
-        Kind::ALL
+        Flow::ALL
             .iter()
-            .map(|k| SharedString::from(k.label()))
+            .map(|f| SharedString::from(f.label()))
             .collect::<Vec<_>>(),
     )
 }
@@ -295,6 +297,11 @@ impl CostApp {
                 .placeholder("Title")
                 .default_value(entry.title.clone())
         });
+        let category = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Category")
+                .default_value(entry.category.clone())
+        });
         let amount = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(fmt_number(entry.change.abs(), false))
@@ -313,10 +320,10 @@ impl CostApp {
             s.set_date(start, window, cx);
             s
         });
-        let kind = cx.new(|cx| {
+        let flow = cx.new(|cx| {
             SelectState::new(
-                kind_items(),
-                Some(IndexPath::new(entry.kind.index())),
+                flow_items(),
+                Some(IndexPath::new(entry.flow.index())),
                 window,
                 cx,
             )
@@ -332,6 +339,19 @@ impl CostApp {
                         this.edit(id, Field::Title, cx, |e| {
                             e.title = value.trim().to_string();
                             !e.title.is_empty()
+                        });
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &category,
+                window,
+                move |this, input, ev: &InputEvent, _, cx| {
+                    if let InputEvent::Change = ev {
+                        let value = input.read(cx).value().to_string();
+                        this.edit(id, Field::Category, cx, |e| {
+                            e.category = value.trim().to_string();
+                            !e.category.is_empty()
                         });
                     }
                 },
@@ -391,16 +411,16 @@ impl CostApp {
                 },
             ),
             cx.subscribe_in(
-                &kind,
+                &flow,
                 window,
                 move |this, _, ev: &SelectEvent<SearchableVec<SharedString>>, _, cx| {
                     let SelectEvent::Confirm(Some(label)) = ev else {
                         return;
                     };
-                    if let Some(k) = Kind::ALL.iter().find(|k| k.label() == label.as_ref()) {
-                        let k = *k;
+                    if let Some(f) = Flow::ALL.iter().find(|f| f.label() == label.as_ref()) {
+                        let f = *f;
                         this.edit_valid(id, cx, |e| {
-                            e.kind = k;
+                            e.flow = f;
                             e.normalize_sign();
                         });
                     }
@@ -415,7 +435,8 @@ impl CostApp {
             amount,
             interval,
             date,
-            kind,
+            category,
+            flow,
             invalid: Vec::new(),
             _subs: subs,
         });
@@ -465,7 +486,8 @@ impl CostApp {
             change: 0.0,
             interval: 1,
             start_date: self.today,
-            kind: Kind::CostEssentials,
+            category: "Uncategorized".into(),
+            flow: Flow::Debit,
         };
         self.push_row(entry, window, cx);
         self.commit(cx);
