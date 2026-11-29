@@ -1,4 +1,9 @@
 {
+  "show_currency_as": "Symbol",
+  "currency": {
+    "symbol": "€",
+    "name": "Euro"
+  },
   "costs": [
     {
       "title": "Salary",

@@ -107,33 +107,6 @@ pub fn month_schedule(entries: &[Entry], today: NaiveDate) -> (Scheduled<'_>, Sc
 /// Average days per month used for the daily allocation, so daily × 365 = yearly.
 pub const DAYS_PER_MONTH: f64 = 365.0 / 12.0;
 
-/// Format a number German-style with two decimals, e.g. `1.050,00`
-/// (or `1050,00` without thousands grouping).
-pub fn fmt_number(value: f64, group: bool) -> String {
-    let cents = (value.abs() * 100.0).round() as u64;
-    // Decide the sign after rounding so tiny negatives don't print as "-0,00".
-    let negative = value < 0.0 && cents > 0;
-    let int = (cents / 100).to_string();
-    let mut grouped = String::new();
-    for (i, c) in int.chars().enumerate() {
-        if group && i > 0 && (int.len() - i).is_multiple_of(3) {
-            grouped.push('.');
-        }
-        grouped.push(c);
-    }
-    format!(
-        "{}{},{:02}",
-        if negative { "-" } else { "" },
-        grouped,
-        cents % 100
-    )
-}
-
-/// Format an amount German-style: `1.050,00 €`.
-pub fn fmt_eur(value: f64) -> String {
-    format!("{} €", fmt_number(value, true))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,15 +201,5 @@ mod tests {
                 "Streaming B"
             ]
         );
-    }
-
-    #[test]
-    fn eur_format() {
-        assert_eq!(fmt_eur(2480.0), "2.480,00 €");
-        assert_eq!(fmt_eur(-42.75), "-42,75 €");
-        assert_eq!(fmt_eur(1234567.891), "1.234.567,89 €");
-        assert_eq!(fmt_eur(0.0), "0,00 €");
-        assert_eq!(fmt_eur(-0.001), "0,00 €");
-        assert_eq!(fmt_number(1050.0, false), "1050,00");
     }
 }
