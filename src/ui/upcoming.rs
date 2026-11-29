@@ -9,7 +9,7 @@ use gpui_kit::{prelude::*, *};
 
 use super::app::CostApp;
 use crate::model::Entry;
-use crate::projection::{fmt_eur, month_schedule};
+use crate::projection::month_schedule;
 use crate::theme;
 
 const MONTHS: [&str; 12] = [
@@ -72,7 +72,7 @@ impl CostApp {
                     TableCell::new().text_right().child(
                         div()
                             .when(!done, |d| d.text_color(color))
-                            .child(fmt_eur(e.change)),
+                            .child(self.money.fmt(e.change)),
                     ),
                 )
         };
@@ -125,7 +125,7 @@ impl CostApp {
                                     "Still due: {} open item(s){}",
                                     remaining.len(),
                                     if remaining_income > 0.0 {
-                                        format!(", incoming {}", fmt_eur(remaining_income))
+                                        format!(", incoming {}", self.money.fmt(remaining_income))
                                     } else {
                                         String::new()
                                     }
@@ -134,7 +134,7 @@ impl CostApp {
                                     TableCell::new()
                                         .text_right()
                                         .font_semibold()
-                                        .child(fmt_eur(remaining_costs)),
+                                        .child(self.money.fmt(remaining_costs)),
                                 ),
                         ),
                     )

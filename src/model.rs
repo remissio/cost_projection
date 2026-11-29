@@ -3,7 +3,50 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Config {
+    #[serde(default)]
+    pub show_currency_as: ShowCurrencyAs,
+    #[serde(default)]
+    pub currency: Currency,
     pub costs: Vec<Entry>,
+}
+
+/// Whether amounts are labelled with the currency's symbol or its name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShowCurrencyAs {
+    #[default]
+    Symbol,
+    Name,
+}
+
+impl ShowCurrencyAs {
+    pub const ALL: [ShowCurrencyAs; 2] = [ShowCurrencyAs::Symbol, ShowCurrencyAs::Name];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ShowCurrencyAs::Symbol => "Symbol",
+            ShowCurrencyAs::Name => "Name",
+        }
+    }
+
+    pub fn index(self) -> usize {
+        Self::ALL.iter().position(|s| *s == self).unwrap()
+    }
+}
+
+/// The currency amounts are shown in. Both fields are free text and may be empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Currency {
+    pub symbol: String,
+    pub name: String,
+}
+
+impl Default for Currency {
+    fn default() -> Self {
+        Self {
+            symbol: "€".into(),
+            name: "Euro".into(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,6 +142,7 @@ mod tests {
     fn sample_round_trip() {
         let cfg: Config = serde_json::from_str(SAMPLE).unwrap();
         assert_eq!(cfg.costs.len(), 14);
+        assert_eq!(cfg.currency, Currency::default());
         assert_eq!(cfg.costs[0].flow, Flow::Credit);
         assert_eq!(cfg.costs[0].category, "Income");
         assert_eq!(
@@ -109,8 +153,36 @@ mod tests {
         assert!(json.contains("\"start_date\": \"15.03.2023\""));
         assert!(json.contains("\"type\": \"debit\""));
         assert!(json.contains("\"category\": \"Cost\""));
+        assert!(json.contains("\"show_currency_as\": \"Symbol\""));
         let back: Config = serde_json::from_str(&json).unwrap();
         assert_eq!(cfg, back);
+    }
+
+    #[test]
+    fn currency_defaults_when_missing() {
+        let cfg: Config = serde_json::from_str(r#"{ "costs": [] }"#).unwrap();
+        assert_eq!(cfg.show_currency_as, ShowCurrencyAs::Symbol);
+        assert_eq!(cfg.currency, Currency::default());
+        assert_eq!(cfg.currency.symbol, "€");
+        assert_eq!(cfg.currency.name, "Euro");
+    }
+
+    #[test]
+    fn currency_round_trip() {
+        let cfg = Config {
+            show_currency_as: ShowCurrencyAs::Name,
+            currency: Currency {
+                symbol: String::new(),
+                name: String::new(),
+            },
+            costs: Vec::new(),
+        };
+        let json = serde_json::to_string(&cfg).unwrap();
+        assert_eq!(
+            json,
+            r#"{"show_currency_as":"Name","currency":{"symbol":"","name":""},"costs":[]}"#
+        );
+        assert_eq!(serde_json::from_str::<Config>(&json).unwrap(), cfg);
     }
 
     #[test]

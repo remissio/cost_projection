@@ -9,17 +9,124 @@ use gpui_kit::component::{
     input::{InputEvent, InputState},
     label::Label,
     scroll::ScrollableElement,
-    select::{SearchableVec, SelectEvent, SelectState},
+    select::{SearchableVec, SelectEvent, SelectItem, SelectState},
     tab::{Tab, TabBar},
     v_flex,
 };
 use gpui_kit::{prelude::*, *};
 
-use crate::model::{Config, DATE_FMT, Entry, Flow};
-use crate::projection::{Summary, fmt_number};
+use crate::currency::{self, KNOWN, Money};
+use crate::model::{Config, Currency, DATE_FMT, Entry, Flow, ShowCurrencyAs};
+use crate::projection::Summary;
 use crate::storage;
 
-pub type FlowSelect = SelectState<SearchableVec<SharedString>>;
+/// A select over plain text labels.
+pub type LabelSelect = SelectState<SearchableVec<SharedString>>;
+pub type CurrencySelect = SelectState<SearchableVec<CurrencyChoice>>;
+
+/// What the currency dropdown has selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CurrencyKey {
+    /// Index into [`KNOWN`].
+    Known(usize),
+    None,
+    Other,
+}
+
+impl CurrencyKey {
+    /// The selection that represents `currency`.
+    fn of(currency: &Currency) -> Self {
+        match currency::lookup(currency) {
+            Some(i) => CurrencyKey::Known(i),
+            None if currency.symbol.is_empty() && currency.name.is_empty() => CurrencyKey::None,
+            None => CurrencyKey::Other,
+        }
+    }
+
+    /// Position in the dropdown: the known currencies, then "None", then "Other".
+    fn index(self) -> usize {
+        match self {
+            CurrencyKey::Known(i) => i,
+            CurrencyKey::None => KNOWN.len(),
+            CurrencyKey::Other => KNOWN.len() + 1,
+        }
+    }
+}
+
+/// One row of the currency dropdown: the name with its symbol beside it.
+#[derive(Clone)]
+pub struct CurrencyChoice {
+    key: CurrencyKey,
+    name: SharedString,
+    symbol: SharedString,
+    code: &'static str,
+}
+
+impl SelectItem for CurrencyChoice {
+    type Value = CurrencyKey;
+
+    fn title(&self) -> SharedString {
+        if self.symbol.is_empty() {
+            self.name.clone()
+        } else {
+            format!("{} ({})", self.name, self.symbol).into()
+        }
+    }
+
+    fn render(&self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        h_flex()
+            .w_full()
+            .gap_4()
+            .justify_between()
+            .child(self.name.clone())
+            .child(
+                div()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(self.symbol.clone()),
+            )
+    }
+
+    fn value(&self) -> &CurrencyKey {
+        &self.key
+    }
+
+    /// Match the name, the symbol or the ISO code.
+    fn matches(&self, query: &str) -> bool {
+        let query = query.to_lowercase();
+        [self.name.as_ref(), self.symbol.as_ref(), self.code]
+            .iter()
+            .any(|s| s.to_lowercase().contains(&query))
+    }
+}
+
+fn currency_items() -> SearchableVec<CurrencyChoice> {
+    let known = KNOWN.iter().enumerate().map(|(i, k)| CurrencyChoice {
+        key: CurrencyKey::Known(i),
+        name: k.name.into(),
+        symbol: k.symbol.into(),
+        code: k.code,
+    });
+    let extra = [(CurrencyKey::None, "None"), (CurrencyKey::Other, "Other")].map(|(key, name)| {
+        CurrencyChoice {
+            key,
+            name: name.into(),
+            symbol: SharedString::default(),
+            code: "",
+        }
+    });
+    SearchableVec::new(known.chain(extra).collect::<Vec<_>>())
+}
+
+/// Widgets of the general settings section.
+pub struct SettingsForm {
+    pub currency: Entity<CurrencySelect>,
+    pub show_as: Entity<LabelSelect>,
+    pub other_symbol: Entity<InputState>,
+    pub other_name: Entity<InputState>,
+    /// Whether "Other" is selected, which shows the two inputs.
+    pub other: bool,
+    _subs: Vec<Subscription>,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -39,7 +146,7 @@ pub struct EntryRow {
     pub interval: Entity<InputState>,
     pub date: Entity<DatePickerState>,
     pub category: Entity<InputState>,
-    pub flow: Entity<FlowSelect>,
+    pub flow: Entity<LabelSelect>,
     pub invalid: Vec<Field>,
     _subs: Vec<Subscription>,
 }
@@ -48,17 +155,17 @@ pub struct EntryRow {
 pub enum Page {
     Overview,
     ThisMonth,
-    Entries,
+    Settings,
 }
 
 impl Page {
-    const ALL: [Page; 3] = [Page::Overview, Page::ThisMonth, Page::Entries];
+    const ALL: [Page; 3] = [Page::Overview, Page::ThisMonth, Page::Settings];
 
     fn label(self) -> &'static str {
         match self {
             Page::Overview => "Overview",
             Page::ThisMonth => "Upcoming Transactions",
-            Page::Entries => "Entries",
+            Page::Settings => "Settings",
         }
     }
 
@@ -66,7 +173,7 @@ impl Page {
         match self {
             Page::Overview => IconName::ChartPie,
             Page::ThisMonth => IconName::Calendar,
-            Page::Entries => IconName::LayoutDashboard,
+            Page::Settings => IconName::Settings,
         }
     }
 }
@@ -75,6 +182,11 @@ pub struct CostApp {
     pub page: Page,
     pub rows: Vec<EntryRow>,
     pub summary: Summary,
+    pub currency: Currency,
+    pub show_as: ShowCurrencyAs,
+    /// Formatter for the current currency settings.
+    pub money: Money,
+    pub settings: SettingsForm,
     pub today: NaiveDate,
     pub status: Option<SharedString>,
     /// Set while the config file on disk cannot be parsed; blocks the UI and all saving.
@@ -95,26 +207,13 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 /// How often to check the config file for external changes.
 const WATCH_INTERVAL: Duration = Duration::from_secs(1);
 
-fn flow_items() -> SearchableVec<SharedString> {
+fn label_items(labels: impl IntoIterator<Item = &'static str>) -> SearchableVec<SharedString> {
     SearchableVec::new(
-        Flow::ALL
-            .iter()
-            .map(|f| SharedString::from(f.label()))
+        labels
+            .into_iter()
+            .map(SharedString::from)
             .collect::<Vec<_>>(),
     )
-}
-
-/// Parse a non-negative amount. Accepts `12.5`, `12,5` and German-style `1.050,00`
-/// (when a comma is present, dots are treated as thousands separators).
-fn parse_amount(s: &str) -> Option<f64> {
-    let s = s.trim();
-    let normalized = if s.contains(',') {
-        s.replace('.', "").replace(',', ".")
-    } else {
-        s.to_string()
-    };
-    let v: f64 = normalized.parse().ok()?;
-    (v.is_finite() && v >= 0.0).then_some(v)
 }
 
 fn config_error_message(e: &anyhow::Error) -> SharedString {
@@ -157,10 +256,15 @@ impl CostApp {
             }),
         ];
 
+        let settings = Self::build_settings(&config, window, cx);
         let mut this = Self {
             page: Page::Overview,
             rows: Vec::new(),
             summary: Summary::default(),
+            currency: config.currency.clone(),
+            show_as: config.show_currency_as,
+            money: Money::new(&config.currency, config.show_currency_as),
+            settings,
             today: Local::now().date_naive(),
             status: None,
             config_error,
@@ -171,16 +275,169 @@ impl CostApp {
             _watch_task: watch_task,
             _lifecycle: lifecycle,
         };
-        this.replace_rows(config, window, cx);
+        this.apply_config(config, window, cx);
         this
     }
 
-    fn replace_rows(&mut self, config: Config, window: &mut Window, cx: &mut Context<Self>) {
+    /// Replace all state with a freshly loaded config.
+    fn apply_config(&mut self, config: Config, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings = Self::build_settings(&config, window, cx);
+        self.money = Money::new(&config.currency, config.show_currency_as);
+        self.currency = config.currency;
+        self.show_as = config.show_currency_as;
+        self.replace_rows(config.costs, window, cx);
+    }
+
+    fn replace_rows(&mut self, entries: Vec<Entry>, window: &mut Window, cx: &mut Context<Self>) {
         self.rows.clear();
-        for entry in config.costs {
+        for entry in entries {
             self.push_row(entry, window, cx);
         }
         self.recompute();
+    }
+
+    fn build_settings(
+        config: &Config,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> SettingsForm {
+        let key = CurrencyKey::of(&config.currency);
+        let other = key == CurrencyKey::Other;
+        let currency = cx.new(|cx| {
+            SelectState::new(
+                currency_items(),
+                Some(IndexPath::new(key.index())),
+                window,
+                cx,
+            )
+            .searchable(true)
+        });
+        let show_as = cx.new(|cx| {
+            SelectState::new(
+                label_items(ShowCurrencyAs::ALL.map(ShowCurrencyAs::label)),
+                Some(IndexPath::new(config.show_currency_as.index())),
+                window,
+                cx,
+            )
+        });
+        // Prefilled only when the stored currency is a custom one; empty otherwise.
+        let prefill = |value: &str| {
+            if other {
+                value.to_string()
+            } else {
+                String::new()
+            }
+        };
+        let other_symbol = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Symbol")
+                .default_value(prefill(&config.currency.symbol))
+        });
+        let other_name = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder("Name")
+                .default_value(prefill(&config.currency.name))
+        });
+
+        let subs = vec![
+            cx.subscribe_in(
+                &currency,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<CurrencyChoice>>, window, cx| {
+                    if let SelectEvent::Confirm(Some(key)) = ev {
+                        this.select_currency(*key, window, cx);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &show_as,
+                window,
+                |this, _, ev: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
+                    let SelectEvent::Confirm(Some(label)) = ev else {
+                        return;
+                    };
+                    if let Some(s) = ShowCurrencyAs::ALL
+                        .iter()
+                        .find(|s| s.label() == label.as_ref())
+                    {
+                        let s = *s;
+                        this.update_currency(window, cx, |this| this.show_as = s);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &other_symbol,
+                window,
+                |this, input, ev: &InputEvent, window, cx| {
+                    if let InputEvent::Change = ev
+                        && this.settings.other
+                    {
+                        let value = input.read(cx).value().to_string();
+                        this.update_currency(window, cx, |this| this.currency.symbol = value);
+                    }
+                },
+            ),
+            cx.subscribe_in(
+                &other_name,
+                window,
+                |this, input, ev: &InputEvent, window, cx| {
+                    if let InputEvent::Change = ev
+                        && this.settings.other
+                    {
+                        let value = input.read(cx).value().to_string();
+                        this.update_currency(window, cx, |this| this.currency.name = value);
+                    }
+                },
+            ),
+        ];
+
+        SettingsForm {
+            currency,
+            show_as,
+            other_symbol,
+            other_name,
+            other,
+            _subs: subs,
+        }
+    }
+
+    fn select_currency(&mut self, key: CurrencyKey, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.other = key == CurrencyKey::Other;
+        let currency = match key {
+            CurrencyKey::Known(i) => KNOWN[i].currency(),
+            CurrencyKey::None => Currency {
+                symbol: String::new(),
+                name: String::new(),
+            },
+            CurrencyKey::Other => Currency {
+                symbol: self.settings.other_symbol.read(cx).value().to_string(),
+                name: self.settings.other_name.read(cx).value().to_string(),
+            },
+        };
+        self.update_currency(window, cx, |this| this.currency = currency);
+        cx.notify();
+    }
+
+    /// Change the currency settings and save them. If the number format changes, the
+    /// entry rows are rebuilt so their amount fields use the new separators.
+    fn update_currency(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        apply: impl FnOnce(&mut Self),
+    ) {
+        let before = (self.currency.clone(), self.show_as);
+        apply(self);
+        if (self.currency.clone(), self.show_as) == before {
+            return;
+        }
+        let money = Money::new(&self.currency, self.show_as);
+        let reformat = money.format != self.money.format;
+        self.money = money;
+        if reformat {
+            self.replace_rows(self.entries(), window, cx);
+        }
+        self.commit(cx);
     }
 
     /// Periodic housekeeping: roll over to a new day and pick up external file changes.
@@ -216,7 +473,7 @@ impl CostApp {
                 self.config_error = None;
                 self.status = discarded
                     .then(|| "Config changed on disk; unsaved edits were discarded.".into());
-                self.replace_rows(config, window, cx);
+                self.apply_config(config, window, cx);
             }
             Err(e) => self.config_error = Some(config_error_message(&e)),
         }
@@ -232,7 +489,7 @@ impl CostApp {
                 self.dirty = false;
                 self.save_task = None;
                 self.disk_text = Some(text);
-                self.replace_rows(config, window, cx);
+                self.apply_config(config, window, cx);
                 cx.notify();
             }
             Err(e) => {
@@ -251,6 +508,8 @@ impl CostApp {
             return;
         }
         let config = Config {
+            show_currency_as: self.show_as,
+            currency: self.currency.clone(),
             costs: self.entries(),
         };
         match storage::save(&config) {
@@ -304,7 +563,7 @@ impl CostApp {
         });
         let amount = cx.new(|cx| {
             InputState::new(window, cx)
-                .default_value(fmt_number(entry.change.abs(), false))
+                .default_value(self.money.fmt_input(entry.change.abs()))
                 .step(1.)
                 .min(0.)
         });
@@ -322,7 +581,7 @@ impl CostApp {
         });
         let flow = cx.new(|cx| {
             SelectState::new(
-                flow_items(),
+                label_items(Flow::ALL.map(Flow::label)),
                 Some(IndexPath::new(entry.flow.index())),
                 window,
                 cx,
@@ -361,7 +620,7 @@ impl CostApp {
                 window,
                 move |this, input, ev: &InputEvent, _, cx| {
                     if let InputEvent::Change = ev {
-                        let parsed = parse_amount(&input.read(cx).value());
+                        let parsed = this.money.parse(&input.read(cx).value());
                         this.edit(id, Field::Amount, cx, |e| match parsed {
                             Some(v) => {
                                 e.change = v;
@@ -597,7 +856,7 @@ impl Render for CostApp {
         let content = match self.page {
             Page::Overview => self.render_summary(window, cx).into_any_element(),
             Page::ThisMonth => self.render_upcoming(window, cx).into_any_element(),
-            Page::Entries => self.render_entries(window, cx).into_any_element(),
+            Page::Settings => self.render_settings(window, cx).into_any_element(),
         };
 
         let overlay = self
@@ -685,38 +944,5 @@ impl CostApp {
                         ),
                     ),
             )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_amount;
-    use crate::projection::fmt_number;
-
-    #[test]
-    fn prefill_round_trips() {
-        for v in [0.0, 7.5, 1050.0, 1234567.89] {
-            assert_eq!(parse_amount(&fmt_number(v, false)), Some(v));
-        }
-    }
-
-    #[test]
-    fn amounts() {
-        assert_eq!(parse_amount("12.34"), Some(12.34));
-        assert_eq!(parse_amount("1,5"), Some(1.5));
-        assert_eq!(parse_amount(" 7 "), Some(7.0));
-        assert_eq!(parse_amount("2.480,00"), Some(2480.0));
-        assert_eq!(parse_amount("1.234.567,89"), Some(1234567.89));
-        assert_eq!(parse_amount("0"), Some(0.0));
-    }
-
-    #[test]
-    fn rejected_amounts() {
-        assert_eq!(parse_amount("-1"), None);
-        assert_eq!(parse_amount(""), None);
-        assert_eq!(parse_amount("abc"), None);
-        assert_eq!(parse_amount("inf"), None);
-        assert_eq!(parse_amount("NaN"), None);
-        assert_eq!(parse_amount("1,2,3"), None);
     }
 }

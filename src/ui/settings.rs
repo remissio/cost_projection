@@ -1,5 +1,6 @@
-//! Entries editor. Built from plain flex rows styled like the gpui-kit table,
-//! because table rows can't act as drop targets for drag-and-drop reordering.
+//! Settings page: general settings above the entries editor. The editor is built from
+//! plain flex rows styled like the gpui-kit table, because table rows can't act as drop
+//! targets for drag-and-drop reordering.
 use gpui_kit::component::{
     ActiveTheme, IconName, Sizable, StyledExt,
     button::{Button, ButtonCustomVariant, ButtonVariants},
@@ -7,13 +8,13 @@ use gpui_kit::component::{
     group_box::{GroupBox, GroupBoxVariants},
     h_flex,
     input::{Input, NumberInput},
+    label::Label,
     select::Select,
     v_flex,
 };
 use gpui_kit::{prelude::*, *};
 
 use super::app::{CostApp, Field};
-use crate::projection::fmt_eur;
 use crate::theme;
 
 // Columns share the width by weight; handle and delete columns stay narrow and fixed.
@@ -73,12 +74,62 @@ fn grip(color: Hsla) -> Div {
     h_flex().gap(px(3.)).child(column()).child(column())
 }
 
+/// A labelled settings field.
+fn field(label: &'static str, width: Pixels, control: impl IntoElement) -> Div {
+    v_flex()
+        .w(width)
+        .gap_1()
+        .child(Label::new(label).text_sm())
+        .child(control)
+}
+
 impl CostApp {
-    pub(super) fn render_entries(
+    pub(super) fn render_settings(
         &mut self,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        v_flex()
+            .gap_6()
+            .child(self.render_general(cx))
+            .child(self.render_entries(window, cx))
+    }
+
+    fn render_general(&self, _: &mut Context<Self>) -> impl IntoElement {
+        let s = &self.settings;
+        GroupBox::new().fill().title("General").child(
+            h_flex()
+                .gap_4()
+                .items_end()
+                .flex_wrap()
+                .child(field(
+                    "Currency",
+                    px(280.),
+                    Select::new(&s.currency)
+                        .search_placeholder("Search currencies")
+                        .small(),
+                ))
+                .child(field(
+                    "Show currency as",
+                    px(160.),
+                    Select::new(&s.show_as).small(),
+                ))
+                .when(s.other, |row| {
+                    row.child(field(
+                        "Symbol",
+                        px(120.),
+                        Input::new(&s.other_symbol).small(),
+                    ))
+                    .child(field(
+                        "Name",
+                        px(200.),
+                        Input::new(&s.other_name).small(),
+                    ))
+                }),
+        )
+    }
+
+    fn render_entries(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = cx.theme();
         let danger = t.danger;
         let muted = t.muted_foreground;
@@ -120,6 +171,9 @@ impl CostApp {
             .child(cell(W_DATE).child("Start date"))
             .child(cell(W_MONTHLY).justify_end().child("Per month"))
             .child(fixed(COL_ACTION));
+
+        let unit = SharedString::from(self.money.unit.clone());
+        let unit_before = self.money.unit_before;
 
         let rows = self.rows.iter().enumerate().map(|(ix, r)| {
             let id = r.id;
@@ -171,7 +225,13 @@ impl CostApp {
                         NumberInput::new(&r.amount)
                             .small()
                             .stepper(false)
-                            .suffix("€")
+                            .when(!unit.is_empty(), |input| {
+                                if unit_before {
+                                    input.prefix(unit.clone())
+                                } else {
+                                    input.suffix(unit.clone())
+                                }
+                            })
                             .into_any_element(),
                     )),
                 )
@@ -192,7 +252,7 @@ impl CostApp {
                     cell(W_MONTHLY).justify_end().child(
                         div()
                             .text_color(theme::amount_color(monthly).unwrap_or(muted))
-                            .child(fmt_eur(monthly)),
+                            .child(self.money.fmt(monthly)),
                     ),
                 )
                 .child(

@@ -1,4 +1,4 @@
 pub mod app;
-mod entries;
+mod settings;
 mod summary;
 mod upcoming;

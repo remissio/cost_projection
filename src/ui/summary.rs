@@ -9,8 +9,9 @@ use gpui_kit::component::{
 use gpui_kit::{prelude::*, *};
 
 use super::app::CostApp;
+use crate::currency::Money;
 use crate::model::Entry;
-use crate::projection::{DAYS_PER_MONTH, Summary, fmt_eur};
+use crate::projection::{DAYS_PER_MONTH, Summary};
 use crate::theme;
 
 const LEFTOVER_LABEL: &str = "Leftover";
@@ -58,6 +59,7 @@ fn header(first: &'static str, with_every: bool) -> TableHeader {
 fn amount_cells(
     row: TableRow,
     s: &Summary,
+    money: &Money,
     monthly: f64,
     color: Option<Hsla>,
     bold: bool,
@@ -73,9 +75,9 @@ fn amount_cells(
     // Shares are shown unsigned, except where a negative value is meaningful (a deficit).
     let share = s.percent(monthly);
     let share = if signed_share { share } else { share.abs() };
-    row.child(cell(fmt_eur(monthly / DAYS_PER_MONTH), color))
-        .child(cell(fmt_eur(monthly), color))
-        .child(cell(fmt_eur(monthly * 12.0), color))
+    row.child(cell(money.fmt(monthly / DAYS_PER_MONTH), color))
+        .child(cell(money.fmt(monthly), color))
+        .child(cell(money.fmt(monthly * 12.0), color))
         .child(cell(format!("{share:.1} %"), None))
 }
 
@@ -130,7 +132,7 @@ impl CostApp {
                 .child(TableCell::new().child(div().text_color(muted).child(every(e.interval))));
             let monthly = e.change.signum() * e.monthly();
             let color = mixed.then(|| theme::amount_color(monthly)).flatten();
-            amount_cells(row, s, shown(monthly), color, false, mixed)
+            amount_cells(row, s, &self.money, shown(monthly), color, false, mixed)
         }));
 
         let footer_row = TableRow::new()
@@ -158,6 +160,7 @@ impl CostApp {
                 TableFooter::new().child(amount_cells(
                     footer_row,
                     s,
+                    &self.money,
                     shown(category.monthly),
                     total_color,
                     true,
@@ -188,6 +191,7 @@ impl CostApp {
             amount_cells(
                 row,
                 s,
+                &self.money,
                 c.monthly,
                 theme::amount_color(c.monthly),
                 false,
@@ -212,6 +216,7 @@ impl CostApp {
                             ),
                     ),
                     s,
+                    &self.money,
                     leftover,
                     theme::amount_color(leftover),
                     true,
@@ -239,7 +244,7 @@ impl CostApp {
                     div()
                         .text_sm()
                         .text_color(muted)
-                        .child(format!("by {} per month", fmt_eur(-leftover))),
+                        .child(format!("by {} per month", self.money.fmt(-leftover))),
                 )
                 .into_any_element()
         } else if s.credit > 0.0 {

@@ -16,9 +16,9 @@ Built in Rust with [gpui-kit](https://crates.io/crates/gpui-kit).
 
 ![Upcoming Transactions](docs/screenshots/upcoming.png)
 
-**Entries**: edit, add, remove and reorder entries.
+**Settings**: pick the currency, and edit, add, remove and reorder entries.
 
-![Entries](docs/screenshots/entries.png)
+![Settings](docs/screenshots/settings.png)
 
 *Screenshots show the sample data from [`src/fixtures/sample.json`](src/fixtures/sample.json).*
 
@@ -26,11 +26,11 @@ Built in Rust with [gpui-kit](https://crates.io/crates/gpui-kit).
 
 - **Overview**: daily, monthly and yearly totals for each category, each category's share of income, and what is left over once all costs are paid.
 - **Upcoming Transactions**: the entries due this month, split into still-to-come and already booked.
-- **Entries**: an editable table where you can add, remove and drag-to-reorder entries. Invalid input is flagged and never saved.
+- **Settings**: general settings such as the currency, above an editable table where you can add, remove and drag-to-reorder entries. Invalid input is flagged and never saved.
 - **Your own categories**: give each entry any category name and mark it as credit (money in) or debit (money out). The overview creates a row, a breakdown table and a colour for every category it finds.
 - **Any interval**: an entry can repeat every *n* months, e.g. `12` for a yearly domain renewal. All amounts are normalized to a monthly value.
 - **Plain JSON storage**: edits are saved automatically. Changes made to the file outside the app are picked up while it runs.
-- **German number format**: amounts are shown as `1.050,00 €`. Input accepts `12.5`, `12,5` and `1.050,00`.
+- **Any currency**: pick one of the well-known currencies from a searchable list, choose *None* to show plain numbers, or *Other* to enter your own symbol and name. Amounts can be labelled with the symbol or the name. Well-known currencies use their usual number format (`$1,050.00`, `1.050,00 €`); custom ones use the German format (`1.050,00`). Input accepts the same format, with or without thousands separators.
 
 ## Installation
 
@@ -90,6 +90,11 @@ The file is created on first start. You can open it from inside the app or edit 
 
 ```json
 {
+  "show_currency_as": "Symbol",
+  "currency": {
+    "symbol": "€",
+    "name": "Euro"
+  },
   "costs": [
     {
       "title": "Rent",
@@ -103,7 +108,12 @@ The file is created on first start. You can open it from inside the app or edit 
 }
 ```
 
-| Field        | Meaning                                                                       |
+| Field              | Meaning                                                                          |
+|--------------------|----------------------------------------------------------------------------------|
+| `show_currency_as` | `Symbol` or `Name`: how amounts are labelled. Optional, defaults to `Symbol`      |
+| `currency`         | `symbol` and `name` of the currency, both free text and possibly empty. Optional, defaults to Euro (`€`) |
+
+| Entry field  | Meaning                                                                       |
 |--------------|-------------------------------------------------------------------------------|
 | `title`      | Display name                                                                  |
 | `change`     | Amount. The sign follows `type`: positive for credit, negative for debit       |
