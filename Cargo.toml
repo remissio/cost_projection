@@ -2,6 +2,9 @@
 name = "cost_projection"
 version = "0.1.0"
 edition = "2024"
+description = "Desktop app for projecting recurring income and costs"
+license = "MIT"
+repository = "https://github.com/remissio/cost_projection"
 
 [dependencies]
 gpui-kit = "0.10"
