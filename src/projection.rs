@@ -94,11 +94,17 @@ pub fn due_date_in_month(entry: &Entry, year: i32, month: u32) -> Option<NaiveDa
 
 pub type Scheduled<'a> = Vec<(NaiveDate, &'a Entry)>;
 
-/// Entries due in `today`'s month, split into (remaining incl. today, already booked), sorted by date.
-pub fn month_schedule(entries: &[Entry], today: NaiveDate) -> (Scheduled<'_>, Scheduled<'_>) {
+/// Entries due in the given month, split into (remaining incl. `today`, already booked),
+/// sorted by date. Past months are entirely booked, future months entirely remaining.
+pub fn month_schedule(
+    entries: &[Entry],
+    year: i32,
+    month: u32,
+    today: NaiveDate,
+) -> (Scheduled<'_>, Scheduled<'_>) {
     let mut due: Vec<_> = entries
         .iter()
-        .filter_map(|e| due_date_in_month(e, today.year(), today.month()).map(|d| (d, e)))
+        .filter_map(|e| due_date_in_month(e, year, month).map(|d| (d, e)))
         .collect();
     due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.title.cmp(&b.1.title)));
     due.into_iter().partition(|(d, _)| *d >= today)
@@ -185,12 +191,12 @@ mod tests {
     #[test]
     fn sample_schedule() {
         let cfg = sample();
-        let (remaining, booked) = month_schedule(&cfg.costs, date(2026, 11, 27));
+        let (remaining, booked) = month_schedule(&cfg.costs, 2026, 11, date(2026, 11, 27));
         // All 12 monthly entries are due in November, neither yearly one is.
         let titles: Vec<_> = remaining.iter().map(|(_, e)| e.title.as_str()).collect();
         assert_eq!(titles, ["Streaming B"]);
         assert_eq!(booked.len(), 11);
-        let (remaining, _) = month_schedule(&cfg.costs, date(2026, 11, 10));
+        let (remaining, _) = month_schedule(&cfg.costs, 2026, 11, date(2026, 11, 10));
         let titles: Vec<_> = remaining.iter().map(|(_, e)| e.title.as_str()).collect();
         assert_eq!(
             titles,
@@ -200,6 +206,25 @@ mod tests {
                 "Electricity (night storage)",
                 "Streaming B"
             ]
+        );
+    }
+
+    #[test]
+    fn other_month_schedule() {
+        let cfg = sample();
+        let today = date(2026, 11, 27);
+        // A past month is fully booked.
+        let (remaining, booked) = month_schedule(&cfg.costs, 2026, 10, today);
+        assert!(remaining.is_empty());
+        assert_eq!(booked.len(), 12);
+        // A future month is fully open; the yearly domain shows up in its due month.
+        let (remaining, booked) = month_schedule(&cfg.costs, 2027, 2, today);
+        assert!(booked.is_empty());
+        assert_eq!(remaining.len(), 13);
+        assert!(
+            remaining
+                .iter()
+                .any(|(d, e)| e.title == "Domain A" && *d == date(2027, 2, 22))
         );
     }
 }

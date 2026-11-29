@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use chrono::{Local, NaiveDate};
+use chrono::{Datelike, Local, Months, NaiveDate};
 use gpui_kit::component::{
     ActiveTheme, Icon, IconName, IndexPath, WindowExt,
     button::{Button, ButtonVariant, ButtonVariants},
@@ -19,6 +19,8 @@ use crate::currency::{self, KNOWN, Money};
 use crate::model::{Config, Currency, DATE_FMT, Entry, Flow, ShowCurrencyAs};
 use crate::projection::Summary;
 use crate::storage;
+
+use super::MONTHS;
 
 /// A select over plain text labels.
 pub type LabelSelect = SelectState<SearchableVec<SharedString>>;
@@ -188,6 +190,8 @@ pub struct CostApp {
     pub money: Money,
     pub settings: SettingsForm,
     pub today: NaiveDate,
+    /// First day of the month shown on the Upcoming Transactions page.
+    pub viewed_month: NaiveDate,
     pub status: Option<SharedString>,
     /// Set while the config file on disk cannot be parsed; blocks the UI and all saving.
     pub config_error: Option<SharedString>,
@@ -257,6 +261,7 @@ impl CostApp {
         ];
 
         let settings = Self::build_settings(&config, window, cx);
+        let today = Local::now().date_naive();
         let mut this = Self {
             page: Page::Overview,
             rows: Vec::new(),
@@ -265,7 +270,8 @@ impl CostApp {
             show_as: config.show_currency_as,
             money: Money::new(&config.currency, config.show_currency_as),
             settings,
-            today: Local::now().date_naive(),
+            today,
+            viewed_month: first_of_month(today),
             status: None,
             config_error,
             next_id: 0,
@@ -444,10 +450,28 @@ impl CostApp {
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let today = Local::now().date_naive();
         if today != self.today {
+            // Follow the month change if the current month was being shown.
+            if self.viewed_month == first_of_month(self.today) {
+                self.viewed_month = first_of_month(today);
+            }
             self.today = today;
             cx.notify();
         }
         self.check_disk(window, cx);
+    }
+
+    /// Move the Upcoming Transactions page `delta` months forward (or back if negative).
+    pub fn shift_month(&mut self, delta: i32, cx: &mut Context<Self>) {
+        let months = Months::new(delta.unsigned_abs());
+        let shifted = if delta < 0 {
+            self.viewed_month.checked_sub_months(months)
+        } else {
+            self.viewed_month.checked_add_months(months)
+        };
+        if let Some(m) = shifted {
+            self.viewed_month = m;
+            cx.notify();
+        }
     }
 
     /// Reload the config if the file was changed outside the app.
@@ -807,9 +831,9 @@ impl CostApp {
 
 impl Render for CostApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (bg, fg, danger) = {
+        let (bg, fg, danger, muted) = {
             let t = cx.theme();
-            (t.background, t.foreground, t.danger)
+            (t.background, t.foreground, t.danger, t.muted_foreground)
         };
 
         let header = h_flex()
@@ -847,9 +871,19 @@ impl Render for CostApp {
                         .prefix(div().pl_3().child(Icon::new(p.icon()).size_4()))
                         .label(p.label())
                 }))
+                .suffix(div().pr_3().text_color(muted).child(format!(
+                    "{} {} {}",
+                    self.today.day(),
+                    MONTHS[self.today.month0() as usize],
+                    self.today.year()
+                )))
                 .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                    this.page = Page::ALL[*ix];
-                    cx.notify();
+                    let page = Page::ALL[*ix];
+                    if page != this.page {
+                        this.page = page;
+                        this.viewed_month = first_of_month(this.today);
+                        cx.notify();
+                    }
                 })),
         );
 
@@ -945,4 +979,8 @@ impl CostApp {
                     ),
             )
     }
+}
+
+fn first_of_month(date: NaiveDate) -> NaiveDate {
+    date.with_day(1).unwrap_or(date)
 }

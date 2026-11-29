@@ -1,31 +1,18 @@
 use chrono::Datelike;
 use gpui_kit::component::{
-    ActiveTheme, StyledExt,
+    ActiveTheme, IconName, StyledExt,
+    button::{Button, ButtonVariants},
     group_box::{GroupBox, GroupBoxVariants},
     h_flex,
     table::{Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow},
 };
 use gpui_kit::{prelude::*, *};
 
+use super::MONTHS;
 use super::app::CostApp;
 use crate::model::Entry;
 use crate::projection::month_schedule;
 use crate::theme;
-
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
 
 impl CostApp {
     pub(super) fn render_upcoming(
@@ -35,7 +22,12 @@ impl CostApp {
     ) -> impl IntoElement {
         let t = cx.theme();
         let entries = self.entries();
-        let (remaining, booked) = month_schedule(&entries, self.today);
+        let (remaining, booked) = month_schedule(
+            &entries,
+            self.viewed_month.year(),
+            self.viewed_month.month(),
+            self.today,
+        );
         let remaining_costs: f64 = remaining
             .iter()
             .filter(|(_, e)| !e.flow.is_credit())
@@ -77,12 +69,28 @@ impl CostApp {
                 )
         };
 
-        let title = format!(
-            "{} {} {}",
-            self.today.day(),
-            MONTHS[self.today.month0() as usize],
-            self.today.year()
+        let month_label = format!(
+            "{} {}",
+            MONTHS[self.viewed_month.month0() as usize],
+            self.viewed_month.year()
         );
+        let title = h_flex()
+            .w_full()
+            .justify_between()
+            .items_center()
+            .child(
+                Button::new("prev-month")
+                    .ghost()
+                    .icon(IconName::ChevronLeft)
+                    .on_click(cx.listener(|this, _, _, cx| this.shift_month(-1, cx))),
+            )
+            .child(div().font_semibold().child(month_label.clone()))
+            .child(
+                Button::new("next-month")
+                    .ghost()
+                    .icon(IconName::ChevronRight)
+                    .on_click(cx.listener(|this, _, _, cx| this.shift_month(1, cx))),
+            );
 
         let body = TableBody::new()
             .children(
@@ -104,7 +112,7 @@ impl CostApp {
             .child(if remaining.is_empty() && booked.is_empty() {
                 div()
                     .text_color(muted)
-                    .child("Nothing is due this month.")
+                    .child(format!("Nothing is due in {month_label}."))
                     .into_any_element()
             } else {
                 Table::new()
