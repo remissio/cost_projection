@@ -1,14 +1,23 @@
 use chrono::{Datelike, NaiveDate};
 
-use crate::model::{Entry, Kind};
+use crate::model::Entry;
 
-/// Normalized monthly / yearly totals (all values positive amounts).
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+/// Signed net monthly amount of one category (credit positive, debit negative).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CategoryTotal {
+    pub name: String,
+    pub monthly: f64,
+}
+
+/// Normalized monthly totals.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Summary {
-    pub income: f64,
-    pub essentials: f64,
-    pub growth: f64,
-    pub stability: f64,
+    /// Categories in order of first appearance among the entries.
+    pub categories: Vec<CategoryTotal>,
+    /// Sum of all credit entries (positive).
+    pub credit: f64,
+    /// Sum of all debit entries (positive).
+    pub debit: f64,
 }
 
 impl Summary {
@@ -16,25 +25,44 @@ impl Summary {
         let mut s = Summary::default();
         for e in entries {
             let monthly = e.monthly();
-            match e.kind {
-                Kind::Income => s.income += monthly,
-                Kind::CostEssentials => s.essentials += monthly,
-                Kind::CostGrowth => s.growth += monthly,
-                Kind::CostStability => s.stability += monthly,
+            if e.flow.is_credit() {
+                s.credit += monthly;
+            } else {
+                s.debit += monthly;
+            }
+            let signed = if e.flow.is_credit() {
+                monthly
+            } else {
+                -monthly
+            };
+            match s.categories.iter_mut().find(|c| c.name == e.category) {
+                Some(c) => c.monthly += signed,
+                None => s.categories.push(CategoryTotal {
+                    name: e.category.clone(),
+                    monthly: signed,
+                }),
             }
         }
         s
     }
 
-    /// Leftover money after all costs (may be negative).
-    pub fn fun(&self) -> f64 {
-        self.income - self.essentials - self.growth - self.stability
+    /// Position of a category, used to pick its colour consistently across pages.
+    pub fn index_of(&self, name: &str) -> usize {
+        self.categories
+            .iter()
+            .position(|c| c.name == name)
+            .unwrap_or(0)
     }
 
-    /// Share of income in percent (0 when there is no income).
+    /// Money left after all debits (may be negative).
+    pub fn leftover(&self) -> f64 {
+        self.credit - self.debit
+    }
+
+    /// Share of total credit in percent (0 when there is no credit).
     pub fn percent(&self, value: f64) -> f64 {
-        if self.income > 0.0 {
-            value / self.income * 100.0
+        if self.credit > 0.0 {
+            value / self.credit * 100.0
         } else {
             0.0
         }
@@ -109,7 +137,7 @@ pub fn fmt_eur(value: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Config;
+    use crate::model::{Config, Flow};
 
     fn sample() -> Config {
         serde_json::from_str(include_str!("fixtures/sample.json")).unwrap()
@@ -125,20 +153,38 @@ mod tests {
             change: -10.0,
             interval,
             start_date: start,
-            kind: Kind::CostEssentials,
+            category: "c".into(),
+            flow: Flow::Debit,
         }
     }
 
     #[test]
     fn sample_totals() {
         let s = Summary::from_entries(&sample().costs);
-        assert!((s.income - 3200.0).abs() < 1e-6);
+        assert!((s.credit - 3200.0).abs() < 1e-6);
         // Monthly essentials plus the two yearly domains spread over 12 months.
         let ess = 1149.98 + 12.0 / 12.0 + 18.0 / 12.0;
-        assert!((s.essentials - ess).abs() < 1e-6);
-        assert_eq!(s.growth, 250.0);
-        assert_eq!(s.stability, 150.0);
-        assert!((s.fun() - (3200.0 - ess - 400.0)).abs() < 1e-6);
+        assert!((s.debit - (ess + 400.0)).abs() < 1e-6);
+        let names: Vec<_> = s.categories.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["Income", "Cost", "Investment", "Saving"]);
+        assert!((s.categories[0].monthly - 3200.0).abs() < 1e-6);
+        assert!((s.categories[1].monthly + ess).abs() < 1e-6);
+        assert_eq!(s.categories[2].monthly, -250.0);
+        assert_eq!(s.categories[3].monthly, -150.0);
+        assert_eq!(s.index_of("Investment"), 2);
+        assert!((s.leftover() - (3200.0 - ess - 400.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn mixed_category_nets_out() {
+        let mut refund = entry(date(2025, 1, 1), 1);
+        refund.change = 4.0;
+        refund.flow = Flow::Credit;
+        let s = Summary::from_entries(&[entry(date(2025, 1, 1), 1), refund]);
+        assert_eq!(s.categories.len(), 1);
+        assert_eq!(s.categories[0].monthly, -6.0);
+        assert_eq!(s.credit, 4.0);
+        assert_eq!(s.debit, 10.0);
     }
 
     #[test]

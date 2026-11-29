@@ -38,19 +38,20 @@ impl CostApp {
         let (remaining, booked) = month_schedule(&entries, self.today);
         let remaining_costs: f64 = remaining
             .iter()
-            .filter(|(_, e)| !e.kind.is_income())
+            .filter(|(_, e)| !e.flow.is_credit())
             .map(|(_, e)| e.change)
             .sum();
         let remaining_income: f64 = remaining
             .iter()
-            .filter(|(_, e)| e.kind.is_income())
+            .filter(|(_, e)| e.flow.is_credit())
             .map(|(_, e)| e.change)
             .sum();
         let muted = t.muted_foreground;
 
         let row = |ix: ElementId, date: chrono::NaiveDate, e: &Entry, done: bool| {
-            let color = if e.kind.is_income() {
-                theme::kind_color(e.kind)
+            let category_color = theme::category_color(self.summary.index_of(&e.category));
+            let color = if e.flow.is_credit() {
+                theme::amount_color(e.change).unwrap_or(t.foreground)
             } else {
                 t.foreground
             };
@@ -63,8 +64,8 @@ impl CostApp {
                     TableCell::new().child(
                         h_flex()
                             .gap_2()
-                            .child(div().size_3().rounded_full().bg(theme::kind_color(e.kind)))
-                            .child(e.kind.label()),
+                            .child(div().size_3().rounded_full().bg(category_color))
+                            .child(e.category.clone()),
                     ),
                 )
                 .child(

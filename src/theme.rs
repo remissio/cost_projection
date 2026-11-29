@@ -2,8 +2,6 @@
 use gpui_kit::component::{Colorize, Theme, ThemeMode};
 use gpui_kit::{App, Hsla, rgb};
 
-use crate::model::Kind;
-
 fn c(hex: u32) -> Hsla {
     rgb(hex).into()
 }
@@ -40,14 +38,15 @@ pub mod mocha {
 
 use mocha::*;
 
-/// Colour used for a category everywhere (tables, legend, pies).
-pub fn kind_color(kind: Kind) -> Hsla {
-    match kind {
-        Kind::Income => c(GREEN),
-        Kind::CostEssentials => c(BLUE),
-        Kind::CostGrowth => c(MAUVE),
-        Kind::CostStability => c(TEAL),
-    }
+/// Category colours, assigned in order of first appearance. Peach (leftover) and
+/// red (negative amounts) are left out so they keep their meaning.
+const CATEGORY_PALETTE: [u32; 12] = [
+    GREEN, BLUE, MAUVE, TEAL, SAPPHIRE, PINK, YELLOW, LAVENDER, FLAMINGO, SKY, MAROON, ROSEWATER,
+];
+
+/// Colour used for a category everywhere (tables, legend, pies), by its index in the summary.
+pub fn category_color(index: usize) -> Hsla {
+    c(CATEGORY_PALETTE[index % CATEGORY_PALETTE.len()])
 }
 
 pub fn fun_color() -> Hsla {
