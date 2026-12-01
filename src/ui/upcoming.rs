@@ -28,12 +28,20 @@ impl CostApp {
             self.viewed_month.month(),
             self.today,
         );
-        let remaining_costs: f64 = remaining
+        // A past month has nothing left to pay, so its footer totals what was booked instead.
+        let past_month = (self.viewed_month.year(), self.viewed_month.month())
+            < (self.today.year(), self.today.month());
+        let (footer_items, footer_label, footer_unit, income_label) = if past_month {
+            (&booked, "Booked", "item(s)", "received")
+        } else {
+            (&remaining, "Still due", "open item(s)", "incoming")
+        };
+        let footer_costs: f64 = footer_items
             .iter()
             .filter(|(_, e)| !e.flow.is_credit())
             .map(|(_, e)| e.change)
             .sum();
-        let remaining_income: f64 = remaining
+        let footer_income: f64 = footer_items
             .iter()
             .filter(|(_, e)| e.flow.is_credit())
             .map(|(_, e)| e.change)
@@ -130,10 +138,13 @@ impl CostApp {
                         TableFooter::new().child(
                             TableRow::new()
                                 .child(TableCell::new().col_span(3).font_semibold().child(format!(
-                                    "Still due: {} open item(s){}",
-                                    remaining.len(),
-                                    if remaining_income > 0.0 {
-                                        format!(", incoming {}", self.money.fmt(remaining_income))
+                                    "{footer_label}: {} {footer_unit}{}",
+                                    footer_items.len(),
+                                    if footer_income > 0.0 {
+                                        format!(
+                                            ", {income_label} {}",
+                                            self.money.fmt(footer_income)
+                                        )
                                     } else {
                                         String::new()
                                     }
@@ -142,7 +153,7 @@ impl CostApp {
                                     TableCell::new()
                                         .text_right()
                                         .font_semibold()
-                                        .child(self.money.fmt(remaining_costs)),
+                                        .child(self.money.fmt(footer_costs)),
                                 ),
                         ),
                     )
