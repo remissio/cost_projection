@@ -25,7 +25,7 @@ Built in Rust with [gpui-kit](https://crates.io/crates/gpui-kit).
 ## Features
 
 - **Overview**: daily, monthly and yearly totals for each category, each category's share of income, and what is left over once all costs are paid.
-- **Upcoming Transactions**: the entries due in a month, split into still-to-come and already booked. It opens on the current month; the arrows above the table step back to past months or ahead to see what's coming.
+- **Upcoming Transactions**: the entries due in a month, split into still-to-come and already booked (anything due today counts as booked). It opens on the current month; the arrows above the table step back to past months or ahead to see what's coming.
 - **Settings**: general settings such as the currency, above an editable table where you can add, remove and drag-to-reorder entries. Invalid input is flagged and never saved.
 - **Your own categories**: give each entry any category name and mark it as credit (money in) or debit (money out). The overview creates a row, a breakdown table and a colour for every category it finds.
 - **Any interval**: an entry can repeat every *n* months, e.g. `12` for a yearly domain renewal. All amounts are normalized to a monthly value.
