@@ -94,7 +94,8 @@ pub fn due_date_in_month(entry: &Entry, year: i32, month: u32) -> Option<NaiveDa
 
 pub type Scheduled<'a> = Vec<(NaiveDate, &'a Entry)>;
 
-/// Entries due in the given month, split into (remaining incl. `today`, already booked),
+/// Entries due in the given month, split into (remaining after `today`, booked up to and
+/// incl. `today`),
 /// sorted by date. Past months are entirely booked, future months entirely remaining.
 pub fn month_schedule(
     entries: &[Entry],
@@ -107,7 +108,7 @@ pub fn month_schedule(
         .filter_map(|e| due_date_in_month(e, year, month).map(|d| (d, e)))
         .collect();
     due.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.title.cmp(&b.1.title)));
-    due.into_iter().partition(|(d, _)| *d >= today)
+    due.into_iter().partition(|(d, _)| *d > today)
 }
 
 /// Average days per month used for the daily allocation, so daily × 365 = yearly.
@@ -207,6 +208,15 @@ mod tests {
                 "Streaming B"
             ]
         );
+    }
+
+    #[test]
+    fn due_today_is_booked() {
+        let cfg = sample();
+        // Salary is due on the 15th.
+        let (remaining, booked) = month_schedule(&cfg.costs, 2026, 11, date(2026, 11, 15));
+        assert!(booked.iter().any(|(_, e)| e.title == "Salary"));
+        assert!(remaining.iter().all(|(_, e)| e.title != "Salary"));
     }
 
     #[test]

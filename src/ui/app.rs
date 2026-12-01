@@ -870,6 +870,9 @@ impl Render for CostApp {
                     Tab::new()
                         .prefix(div().pl_3().child(Icon::new(p.icon()).size_4()))
                         .label(p.label())
+                        // Mirror the prefix's left padding so the underline extends
+                        // equally past the icon and the label.
+                        .suffix(div().pr_3())
                 }))
                 .suffix(div().pr_3().text_color(muted).child(format!(
                     "{} {} {}",
@@ -877,9 +880,11 @@ impl Render for CostApp {
                     MONTHS[self.today.month0() as usize],
                     self.today.year()
                 )))
-                .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                .on_click(cx.listener(|this, ix: &usize, window, cx| {
                     let page = Page::ALL[*ix];
                     if page != this.page {
+                        // Don't leave a hidden input focused while another page shows.
+                        window.blur(cx);
                         this.page = page;
                         this.viewed_month = first_of_month(this.today);
                         cx.notify();
@@ -901,6 +906,13 @@ impl Render for CostApp {
         v_flex()
             .relative()
             .size_full()
+            // Clicking anywhere that isn't a focusable control clears focus. Controls
+            // take focus first and mark the event as handled, so they are unaffected.
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                if !window.default_prevented() {
+                    window.blur(cx);
+                }
+            })
             .bg(bg)
             .text_color(fg)
             .child(header)
